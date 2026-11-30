@@ -5,11 +5,12 @@ const KEY = 'explore-v1';
 // 重置版本：改這個值，所有使用者下次打開時本機進度都會清空、從問卷重來；雲端的舊資料也不會再被讀回來（見 cloud.js）
 const RESET_ID = '2026-11-21';
 const READ_V = 2; // 讀完流程改成「小測驗＋用自己的話講」：舊的「我讀完了」紀錄不保留（2026-11-27 使用者決定）
-const blank = () => ({ rv: RESET_ID, readV: READ_V, profile: null, first: null, saved: {}, dismissed: {}, viewed: {}, read: {}, challenges: {}, exps: {}, logs: [], style: 'magazine', art: 'auto', events: [], daily: null, fresh: [] });
+const blank = () => ({ rv: RESET_ID, readV: READ_V, profile: null, first: null, saved: {}, dismissed: {}, viewed: {}, read: {}, challenges: {}, exps: {}, logs: [], pulse: {}, picks: [], tries: {}, style: 'magazine', art: 'auto', events: [], daily: null, fresh: [] });
 function migrate(d) {
   const o = Object.assign(blank(), d || {});
   if ((d || {}).readV !== READ_V) { o.read = {}; o.readV = READ_V; }
   if (!Array.isArray(o.logs)) o.logs = [];
+  if (!Array.isArray(o.picks)) o.picks = [];
   return o;
 }
 let wasReset = false;
@@ -344,6 +345,7 @@ function renderHome(app) {
     </section>
     ${going.length ? `<section class="strip"><h2 class="sec">進行中的挑戰</h2>${going.map(([id, c]) => { const n = Object.values(c.days || {}).filter(x => x.done).length; return `<a class="mini" href="#/challenge/${id}"><b>${esc(T[id].title)}</b><span>${n}/7 天</span><span class="bar"><i style="width:${n / 7 * 100}%"></i></span></a>`; }).join('')}</section>` : ''}
     ${digCard()}
+    ${pulseCard()}
     <section>
       <h2 class="sec">Today's Discovery</h2>
       <div class="feature">${ids.map((id, i) => card(T[id], { why: true, big: i === 0 })).join('')}</div>
@@ -354,6 +356,7 @@ function renderHome(app) {
   bindCards(app);
   bindStudy(app);
   $$('[data-gostudy]', app).forEach(b => b.onclick = () => goTo(`#/topic/${b.dataset.gostudy}`, 'study'));
+  bindInterest(app);
 }
 
 // ================= 探索 =================
@@ -442,6 +445,7 @@ function renderTopic(app, id) {
 
       <section class="block intro"><h2 class="sec">簡介</h2><p class="dropcap">${esc(t.intro)}</p></section>
       <section class="block"><h2 class="sec">為什麼有趣</h2><ul class="whylist">${t.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></section>
+      ${lensSection(t)}
       <section class="block"><h2 class="sec">${t.cat === 'experience' ? '怎麼做得更好' : '關鍵概念'}</h2><div class="concepts">${t.concepts.map((c, i) => `<div class="concept"><span class="cn">${String(i + 1).padStart(2, '0')}</span><h3>${esc(c.t)}</h3><p>${esc(c.d)}</p></div>`).join('')}</div></section>
       ${t.deep ? `<section class="block deep"><h2 class="sec">深入一點</h2>${t.deep.map(p => `<p>${esc(p)}</p>`).join('')}</section>` : ''}
       ${t.gear ? `<section class="block two"><div><h2 class="sec">入門裝備</h2><ul class="plain">${t.gear.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div><div><h2 class="sec">新手常犯的錯</h2><ul class="plain warn">${t.mistakes.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div></section>` : ''}
@@ -459,6 +463,7 @@ function renderTopic(app, id) {
         ${t.practice?.length ? `<h3 class="subhead">動手練習</h3><ol class="practice">${t.practice.map(p => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}
       </section>` : ''}
       ${studySection(t)}
+      ${pairSection(t)}
       <section class="block" id="related"><h2 class="sec">相關主題</h2>
         <div class="grid three">${rel.map(r => card(r)).join('')}</div>
         ${S.moreRel === id ? (more.length ? `<h2 class="sec" style="margin-top:28px">再延伸一點</h2><div class="grid three">${more.map(r => card(r)).join('')}</div>` : '<p class="muted">已經沒有更遠的相關主題了。</p>') : `<button class="btn" id="moreRel" style="margin-top:16px">✦ 找更多相關主題</button>`}
@@ -474,6 +479,7 @@ function renderTopic(app, id) {
     e.steps[+c.dataset.step] = c.checked; if (!e.started) { e.started = today(); log('exp', id); } save(); render(); $('#do').scrollIntoView();
   });
   bindReflect(app, 'exp', id);
+  bindInterest(app, id);
   bindCards(app);
 }
 
@@ -653,6 +659,86 @@ function digCard() {
     </div></div></section>`;
 }
 
+// ================= 分辨自己有沒有興趣：延遲追問、換角度與 5 分鐘小試、二選一 =================
+// 這些回答只放在旅程頁「興趣溫度」給自己看，不影響推薦和技能樹（2026-11-30 使用者決定）
+const PULSE = [['often', '還常想到'], ['some', '偶爾'], ['rarely', '幾乎沒有']];
+const PULSE_NAME = Object.fromEntries(PULSE);
+const daysAgo = n => fmt(new Date(Date.now() - n * 86400000));
+// 首頁：看過 2 天以上、還沒被問過的主題，一天問一個（最早看過的先問）
+function pulseCard() {
+  const cut = daysAgo(2);
+  const cand = Object.entries(S.viewed).filter(([id, d]) => T[id] && d <= cut && !S.pulse[id]).sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
+  if (!cand.length) return '';
+  const [id, d] = cand[0], t = T[id];
+  return `<section class="block pulse"><h2 class="sec">後來還有想到嗎？</h2>
+    <div class="digcard pulsecard cat-${t.cat}"><span class="ticon">${icon(id, 30)}</span><div>
+      <p class="kicker"><span class="cat">${CATS[t.cat].en}</span><span>${md(d)} 看過</span></p>
+      <h3><a href="#/topic/${id}">${esc(t.title)}</a></h3>
+      <p>讀完當下很難判斷有沒有興趣。過了幾天，你還會想到它、或在生活裡注意到相關的東西嗎？</p>
+      <div class="actions">${PULSE.map(([k, n]) => `<button class="btn${k === 'often' ? ' primary' : ''}" data-pulse="${k}" data-id="${id}">${n}</button>`).join('')}<button class="linkbtn" data-pulse="skip" data-id="${id}">不確定，跳過</button></div>
+    </div></div></section>`;
+}
+// 主題頁：換個角度看＋5 分鐘小試
+function lensSection(t) {
+  const x = TRY[t.id]; if (!x) return '';
+  const [tryIt, angles] = x, done = S.tries[t.id];
+  return `<section class="block lens" id="lens"><h2 class="sec">還不確定有沒有興趣？</h2>
+    <p class="muted">沒感覺不一定是主題不對，可能是切入點不對。換個角度看看，或花 5 分鐘試一下。</p>
+    <div class="angles">${['故事', '生活', '另一面'].map((n, i) => `<div class="angle"><p class="kicker"><span class="cat">${n}</span></p><p>${esc(angles[i])}</p></div>`).join('')}</div>
+    <div class="trybox"><p class="kicker"><span class="cat">5 分鐘小試</span>${done ? `<span>${md(done)} 試過</span>` : ''}</p>
+      <p>${esc(tryIt)}</p>
+      <p class="muted small">做完留意一下：會不會想再多做一點？想多做一點，就是有興趣的訊號。</p>
+      <button class="btn${done ? '' : ' primary'}" data-try="${t.id}">${done ? '✓ 已經試過（再按取消）' : '我試了'}</button></div>
+  </section>`;
+}
+// 主題頁底部：接下來比較想看哪個？二選一
+function pairSection(t) {
+  const ok = x => x && x.id !== t.id && unlocked(x.id) && !S.dismissed[x.id];
+  const fresh = x => !isDone(x.id);
+  let pool = t.related.map(id => T[id]).filter(ok);
+  if (pool.length < 2) pool = pool.concat(TOPICS.filter(x => ok(x) && x.cat === t.cat && !pool.includes(x)));
+  pool = pool.filter(fresh).length >= 2 ? pool.filter(fresh) : pool;
+  if (pool.length < 2) return '';
+  const r = rng(hash(t.id + today() + 'pair'));
+  const a = pool.splice(Math.floor(r() * pool.length), 1)[0], b = pool[Math.floor(r() * pool.length)];
+  const opt = x => `<button type="button" class="pairopt cat-${x.cat}" data-pick="${x.id}" data-other="${x === a ? b.id : a.id}"><span class="ticon">${icon(x.id, 26)}</span><span><b>${esc(x.title)}</b><span class="muted small">${esc(x.sub)}</span></span></button>`;
+  return `<section class="block pair"><h2 class="sec">接下來比較想看哪個？</h2>
+    <p class="muted">問「有沒有興趣」很難答，比較兩個就容易多了。選一個，直接打開。</p>
+    <div class="pairs">${opt(a)}<span class="vs">或</span>${opt(b)}</div></section>`;
+}
+function bindInterest(root, from) {
+  $$('[data-pulse]', root).forEach(b => b.onclick = () => {
+    S.pulse[b.dataset.id] = { a: b.dataset.pulse, d: today() }; save(); render();
+    if (b.dataset.pulse !== 'skip') toast(`記下來了：「${T[b.dataset.id].title}」${PULSE_NAME[b.dataset.pulse]}。旅程頁的「興趣溫度」可以看到全部。`, '看興趣溫度', () => goTo('#/journey', 'temp'));
+  });
+  $$('[data-try]', root).forEach(b => b.onclick = () => {
+    const id = b.dataset.try;
+    if (S.tries[id]) delete S.tries[id]; else S.tries[id] = today();
+    save(); render(); $('#lens')?.scrollIntoView();
+    if (S.tries[id]) toast('試過了。現在想再多做一點，還是到這裡就好？兩種都是答案。');
+  });
+  $$('[data-pick]', root).forEach(b => b.onclick = () => {
+    S.picks.push({ from: from || '', pick: b.dataset.pick, other: b.dataset.other, d: today() });
+    if (S.picks.length > 200) S.picks.shift();
+    save(); location.hash = `#/topic/${b.dataset.pick}`;
+  });
+}
+// 旅程頁：興趣溫度（只給自己看）
+function tempSection() {
+  const by = k => Object.entries(S.pulse).filter(([id, p]) => T[id] && p.a === k).sort((a, b) => b[1].d.localeCompare(a[1].d)).map(([id]) => id);
+  const link = id => `<a href="#/topic/${id}">${esc(T[id].title)}</a>`;
+  const picks = S.picks.filter(p => T[p.pick] && T[p.other]).slice(-8).reverse();
+  const tries = Object.entries(S.tries).filter(([id]) => T[id]).sort((a, b) => b[1].localeCompare(a[1]));
+  const any = Object.values(S.pulse).some(p => p.a !== 'skip') || picks.length || tries.length;
+  return `<section class="block temp" id="temp"><h2 class="sec">興趣溫度</h2>
+    <p class="muted small">只給你自己看，不會影響推薦。看過的主題過兩三天，首頁會問你後來還有沒有想到；主題頁的二選一和 5 分鐘小試也會記在這裡。</p>
+    ${any ? `<div class="tempcols">${PULSE.map(([k, n]) => { const ids = by(k); return `<div class="tcol t-${k}"><h3>${n}<span class="muted small">・${ids.length}</span></h3>${ids.length ? `<ul class="plain">${ids.map(id => `<li>${link(id)}</li>`).join('')}</ul>` : '<p class="muted small">還沒有</p>'}</div>`; }).join('')}</div>
+    ${picks.length ? `<h3 class="subhead">二選一</h3><ul class="plain picks">${picks.map(p => `<li>比起${link(p.other)}，選了${link(p.pick)}<span class="muted small">・${md(p.d)}</span></li>`).join('')}</ul>` : ''}
+    ${tries.length ? `<h3 class="subhead">5 分鐘小試做過的</h3><p class="trylist">${tries.map(([id, d]) => `${link(id)}<span class="muted small">（${md(d)}）</span>`).join('、')}</p>` : ''}`
+    : '<p class="muted">還沒有紀錄。看過的主題過幾天，首頁會問你後來還有沒有想到。</p>'}
+  </section>`;
+}
+
 // ================= Hobby Starter：七天挑戰 =================
 function renderChallenge(app, id) {
   const t = T[id];
@@ -731,6 +817,7 @@ function renderJourney(app) {
       <div class="actions" style="margin:14px 0"><button class="btn primary" data-newlog="">＋ 記一筆自學</button></div>
       ${slog.length ? `<ul class="slogs">${slog.map(l => logItem(l, true)).join('')}</ul>` : '<p class="muted">讀完一個主題後，自己去找書、看影片、動手做，回來記一筆，就會出現在這裡。</p>'}
     </section>
+    ${tempSection()}
     <section class="block tree-block"><h2 class="sec">技能樹</h2>
       <div id="tree"></div>
     </section>
