@@ -741,27 +741,12 @@ function renderJourney(app) {
     <section class="block"><h2 class="sec">時間軸</h2>
       <div class="timeline">${Object.entries(groups).map(([d, es]) => `<div class="tday"><h3>${md(d)}</h3><ul>${es.map(e => `<li><span class="dot ${e.id ? 'cat-' + T[e.id]?.cat : ''}"></span>${EV[e.type] || e.type}${e.id && T[e.id] ? `<a href="#/topic/${e.id}">「${esc(T[e.id].title)}」</a>` : ''}${e.type === 'day' ? ` <span class="muted">${esc(e.text)}</span>` : ''}</li>`).join('')}</ul></div>`).join('') || '<p class="muted">還沒有紀錄。</p>'}</div>
     </section>
-    <section class="block settings" id="stylebox"><h2 class="sec">視覺風格</h2>
-      <div class="stylegrid">${STYLES.map(([k, n, d]) => `<button type="button" class="stylepick" data-pick="${k}" aria-pressed="${k === curStyle()}">
-        <span class="pv" data-style="${k}"><b>EXPLORE</b><span class="pc"><span class="pt">睡眠的科學</span><span class="pb"><i style="background:var(--k)"></i><i style="background:var(--h)"></i><i style="background:var(--e)"></i></span><span class="pbtn">開始探索</span></span></span>
-        <span class="nm"><b>${n}${k === curStyle() ? '・使用中' : ''}</b><span>${d}</span></span></button>`).join('')}</div>
-      <p class="muted small" style="margin-top:10px">登入 Google 後，選好的風格會跟著帳號同步到其他裝置。頂部的 <span aria-hidden="true">◐</span> 按鈕也可以快速輪換風格，旁邊的調色盤按鈕輪換插圖畫派。</p>
-    </section>
-    <section class="block settings" id="artbox"><h2 class="sec">插圖畫派</h2>
-      <p class="muted small" style="margin-bottom:12px">每個主題都有一幅固定的風景，換畫派就是用不同的畫法重畫同一幅畫。可以和上面的介面風格任意搭配。</p>
-      <div class="stylegrid artgrid">${(() => { const sample = T[Object.keys(S.viewed).find(id => T[id]) || 'sunrise'] || TOPICS[0]; const cur = curArt() || 'auto'; return ART_SCHOOLS.map(([k, n, d]) => `<button type="button" class="stylepick artpick" data-art="${k}" aria-pressed="${k === cur}">
-        <span class="apv">${visual(sample, '', k === 'auto' ? null : k)}</span>
-        <span class="nm"><b>${n}${k === cur ? '・使用中' : ''}</b><span>${esc(k === 'auto' ? d : d.split('，')[0])}</span></span></button>`).join(''); })()}</div>
-    </section>
     <section class="block settings"><h2 class="sec">設定</h2>
       <div class="actions"><a class="btn" href="#/onboard">修改興趣與偏好</a><button class="btn" id="exp">匯出備份</button><label class="btn">匯入備份<input type="file" id="imp" accept="application/json" hidden></label><button class="btn danger" id="wipe">清除所有資料</button></div>
     </section>
     <section class="block settings" id="acctBox"><h2 class="sec">帳號與同步</h2><div data-acct="settings"></div></section>`;
   bindCards(app);
   bindStudy(app);
-  STYLES.forEach(([k]) => loadStyleFonts(k));
-  $$('[data-pick]', app).forEach(b => b.onclick = () => setStyle(b.dataset.pick));
-  $$('[data-art]', app).forEach(b => b.onclick = () => setArt(b.dataset.art));
   renderTree($('#tree'));
   $('#exp').onclick = () => {
     const a = document.createElement('a');
