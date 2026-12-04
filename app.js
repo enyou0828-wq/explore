@@ -146,14 +146,13 @@ function visual(t, cls = '', school = curArt()) {
 
 // ================= 個人化推薦（固定規則） =================
 const isDone = id => S.read[id] || S.challenges[id]?.finished || S.exps[id]?.done;
-// ================= 由淺入深：分層解鎖 =================
-// 每個分枝四層（levels.js）。同分枝上一層至少完成一個主題，這一層才解鎖；
-// 主題出現在幾個分枝，只要其中一個分枝走到了就能看。已經有進度的主題不會被鎖回去。
+// ================= 由淺入深：分層（不上鎖） =================
+// 每個分枝四層（levels.js），只用來排由淺入深的順序；2026-12-04 使用者要求技能樹不要鎖，所有主題一律開放。
 const levelOf = (tag, id) => Math.max(0, LEVELS[tag].findIndex(l => l.includes(id)));
 const layerOpen = (tag, i) => i === 0 || LEVELS[tag][i - 1].some(id => isDone(id));
 function hasProgress(id) { return !!(S.viewed[id] || S.saved[id] || S.challenges[id] || S.exps[id] || S.read[id] || logsOf(id).length); }
 const logsOf = id => S.logs.filter(l => l.topic === id);
-function unlocked(id) { return hasProgress(id) || T[id].tags.some(g => LEVELS[g] && layerOpen(g, levelOf(g, id))); }
+function unlocked(id) { return true; }
 // 還沒解鎖時：找最接近的一條路（需要的層數最淺的分枝），告訴使用者先完成哪幾個
 function unlockPath(id) {
   const opts = T[id].tags.filter(g => LEVELS[g]).map(g => {
@@ -1021,7 +1020,7 @@ function renderTree(box) {
   box.innerHTML = `
     ${narrow ? `<div class="row treebar">${treeFocus ? '<button class="btn" id="treeAll">← 回到全部分枝</button>' : ''}<label class="field treepick">分枝<select id="brsel">${BRANCH_ORDER.map(t => `<option value="${t}" ${t === treeBranch ? 'selected' : ''}>${INT[t]}${mine.has(t) ? ' ★' : ''}（${branchPts(t)} 點）</option>`).join('')}</select></label></div>` : ''}
     <div class="treewrap"><svg viewBox="${vb}" class="tree ${narrow ? 'focus' : 'radial'}" role="group" aria-label="技能樹">${lines.join('')}${nodes.join('')}${hubs.join('')}</svg></div>
-    <div class="treelegend"><span><i class="lg full"></i>7/7 滿點</span><span><i class="lg part"></i>進行中</span><span><i class="lg open"></i>可以探索</span><span><i class="lg locked"></i>尚未解鎖</span><span class="muted">由內往外：入門 → 基礎 → 進階 → 深入，上一層完成一個就解鎖下一層・看過 +1、收藏 +1、完成 +3、自學紀錄 +2・${narrow ? '★ 是你選的興趣' : '淡色分枝是還沒選、也還沒探索的領域・點分枝中心可以放大'}</span></div>
+    <div class="treelegend"><span><i class="lg full"></i>7/7 滿點</span><span><i class="lg part"></i>進行中</span><span><i class="lg open"></i>可以探索</span><span class="muted">由內往外：入門 → 基礎 → 進階 → 深入，建議由淺入深、但都可以直接看・看過 +1、收藏 +1、完成 +3、自學紀錄 +2・${narrow ? '★ 是你選的興趣' : '淡色分枝是還沒選、也還沒探索的領域・點分枝中心可以放大'}</span></div>
     <div class="treeinfo">${sel ? (() => { const n = pts(sel), d = donePts(sel); return `<div class="tsel cat-${sel.cat}"><span class="ticon">${icon(sel.id, 26)}</span><div><p class="kicker"><span class="cat">${CATS[sel.cat].en}</span><span>${n}/${MAXPTS}</span><span>${sel.tags.map(g => INT[g]).join('・')}</span></p><h3>${esc(sel.title)}</h3>
       <ul class="pts"><li class="${S.viewed[sel.id] ? 'ok' : ''}">看過 +1</li><li class="${S.saved[sel.id] ? 'ok' : ''}">收藏 +1</li><li class="${d ? 'ok' : ''}">${sel.cat === 'knowledge' ? '讀完' : sel.cat === 'hobby' ? '七天挑戰' : '完成體驗'} +${d}/3</li><li class="${logPts(sel) ? 'ok' : ''}">自學紀錄 +${logPts(sel)}/2</li></ul>
       ${unlocked(sel.id) ? `<a class="btn primary" href="#/topic/${sel.id}">前往主題</a>` : `<p class="lockline">🔒 ${esc(unlockHint(sel.id))}</p>`}</div></div>`; })() : '<p class="muted">點一個節點看詳細進度。</p>'}</div>`;
