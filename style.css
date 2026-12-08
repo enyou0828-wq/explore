@@ -419,7 +419,7 @@ svg.tree { display: block; width: 100%; height: auto; }
 .deck .bars { position: absolute; top: 10px; left: 12px; right: 12px; z-index: 3; display: flex; gap: 4px; }
 .deck .bar { flex: 1; height: 4px; border: 0; padding: 0; background: color-mix(in srgb, var(--ink) 18%, transparent); cursor: pointer; border-radius: 2px; }
 .deck .bar.on { background: var(--c); }
-.deck .slides { position: relative; height: clamp(420px, 68vh, 560px); }
+.deck .slides { position: relative; height: clamp(460px, 72vh, 580px); }
 .deck .slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; transform: translateX(24px); transition: opacity .25s, transform .25s, visibility 0s .25s; overflow-y: auto; }
 .deck .slide.cur { opacity: 1; visibility: visible; transform: none; transition: opacity .25s, transform .25s; }
 .sl { min-height: 100%; padding: 44px 26px 64px; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
@@ -429,9 +429,12 @@ svg.tree { display: block; width: 100%; height: auto; }
 .sl .whylist li { font-size: clamp(17px, 3vw, 20px); }
 .sl .facts { font-size: 17px; }
 .sl.cover { padding: 0; justify-content: flex-start; gap: 0; }
-.sl.cover .vis { height: 46%; min-height: 180px; flex: none; }
-.sl.cover .covtxt { padding: 18px 26px 60px; display: grid; gap: 10px; }
-.sl.cover h1 { font-size: clamp(28px, 5vw, 44px); font-weight: var(--hw); display: flex; align-items: center; gap: 10px; }
+.sl.cover { height: 100%; min-height: 0; }
+.sl.cover .vis { flex: 1 1 0; min-height: 90px; height: auto; }
+.sl.cover .covtxt { flex: none; }
+.sl.cover .lede { font-size: 16px; }
+.sl.cover .covtxt { padding: 16px 26px 72px; display: grid; gap: 8px; }
+.sl.cover h1 { font-size: clamp(26px, 5vw, 44px); font-weight: var(--hw); display: flex; align-items: center; gap: 10px; }
 .swipehint { color: var(--muted); font-size: 13px; }
 .sl.last .actions.col { display: grid; gap: 10px; max-width: 340px; }
 .sl.last .actions.col .btn { justify-content: center; text-align: center; }
