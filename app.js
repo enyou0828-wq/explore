@@ -1054,7 +1054,7 @@ const MAXPTS = 7;
 const pts = t => (S.viewed[t.id] ? 1 : 0) + (S.saved[t.id] ? 1 : 0) + donePts(t) + logPts(t);
 // 興趣分枝（2026-12-08 起 28 個，順序同問卷）：一個主題有幾個興趣標籤，就出現在幾個分枝（點數共用）
 const BRANCH_ORDER = INTERESTS.map(x => x[0]);
-const BRANCH_COL = { sci: '#2f5d8a', tech: '#4a6fa5', math: '#3a5f7d', space: '#2b3f6b', med: '#3f7f7a', animal: '#7a7a2f', psych: '#8a4f7d', phil: '#5b4b8a', lit: '#7a4f6a', lang: '#3d7f8c', hist: '#8c5a3c', society: '#5f6a7a', biz: '#7a6a2f', art: '#b4532a', arch: '#8a6a4f', photo: '#c47f2c', cinema: '#a33f4f', news: '#6a4a3a', radio: '#9a5f3a', social: '#b0456a', music: '#b05f8a', game: '#5a7a3a', craft: '#8f6e4a', food: '#c0632f', health: '#4f8a5b', sport: '#2f7f6f', nature: '#55632b', travel: '#3f6f9a' };
+const BRANCH_COL = { sci: '#2f5d8a', tech: '#4a6fa5', math: '#3a5f7d', space: '#2b3f6b', med: '#3f7f7a', animal: '#7a7a2f', psych: '#8a4f7d', phil: '#5b4b8a', lit: '#7a4f6a', lang: '#3d7f8c', hist: '#8c5a3c', society: '#5f6a7a', biz: '#7a6a2f', art: '#b4532a', arch: '#8a6a4f', style: '#a0566e', photo: '#c47f2c', cinema: '#a33f4f', news: '#6a4a3a', radio: '#9a5f3a', social: '#b0456a', music: '#b05f8a', game: '#5a7a3a', craft: '#8f6e4a', food: '#c0632f', health: '#4f8a5b', sport: '#2f7f6f', nature: '#55632b', travel: '#3f6f9a' };
 // 分枝圓心裡放不下長名字時用的短名
 const HUB_NAME = { radio: 'Podcast', social: '網路影音', math: '數學', space: '天文', med: '醫學', animal: '動物', society: '社會法律', arch: '建築', travel: '旅行' };
 const hubName = g => HUB_NAME[g] || INT[g];

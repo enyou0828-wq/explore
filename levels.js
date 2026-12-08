@@ -32,5 +32,6 @@ const LEVELS = {
   radio: [['nightradio', 'podcast'], ['audiobook', 'radiohist'], ['english'], ['makepod']],
   social: [['feedclean', 'algorithm'], ['medialit', 'video', 'creator'], ['marketing', 'factcheck'], ['website', 'makepod']],
   game: [['boardcafe', 'puzzle'], ['boardgame', 'gamedesign'], ['probability', 'chess'], ['gametheory']],
+  style: [['capsule', 'color'], ['fitbasics', 'fabric'], ['thrift'], ['styles']],
   travel: [['maps', 'foreignmenu'], ['taiwangeo', 'cycling'], ['solotrip', 'filmfest'], ['urban', 'silkroad']],
 };
