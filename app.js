@@ -5,12 +5,15 @@ const KEY = 'explore-v1';
 // 重置版本：改這個值，所有使用者下次打開時本機進度都會清空、從問卷重來；雲端的舊資料也不會再被讀回來（見 cloud.js）
 const RESET_ID = '2026-11-21';
 const READ_V = 2; // 讀完流程改成「小測驗＋用自己的話講」：舊的「我讀完了」紀錄不保留（2026-11-27 使用者決定）
-const blank = () => ({ rv: RESET_ID, readV: READ_V, profile: null, first: null, saved: {}, dismissed: {}, viewed: {}, read: {}, challenges: {}, exps: {}, logs: [], pulse: {}, picks: [], tries: {}, style: 'magazine', art: 'auto', events: [], daily: null, fresh: [] });
+const blank = () => ({ rv: RESET_ID, readV: READ_V, profile: null, first: null, saved: {}, dismissed: {}, viewed: {}, read: {}, challenges: {}, exps: {}, logs: [], rests: [], pulse: {}, picks: [], tries: {}, style: 'magazine', art: 'auto', events: [], daily: null, fresh: [] });
 function migrate(d) {
   const o = Object.assign(blank(), d || {});
   if ((d || {}).readV !== READ_V) { o.read = {}; o.readV = READ_V; }
   if (!Array.isArray(o.logs)) o.logs = [];
   if (!Array.isArray(o.picks)) o.picks = [];
+  // 2026-12-08 領域重整：舊的「哲學文學」「影像媒體」換成拆開後的新領域（見 branches.js）
+  if (o.profile?.interests) { const ok = new Set(INTERESTS.map(x => x[0])); o.profile.interests = [...new Set(o.profile.interests.flatMap(g => INTEREST_MAP[g] || [g]))].filter(g => ok.has(g)); }
+  if (!o.quest || typeof o.quest !== 'object') o.quest = null;
   return o;
 }
 let wasReset = false;
@@ -343,6 +346,8 @@ function renderHome(app) {
       <p class="lede">今天為你挑了 ${ids.length} 個值得認識的東西。</p>
     </section>
     ${going.length ? `<section class="strip"><h2 class="sec">進行中的挑戰</h2>${going.map(([id, c]) => { const n = Object.values(c.days || {}).filter(x => x.done).length; return `<a class="mini" href="#/challenge/${id}"><b>${esc(T[id].title)}</b><span>${n}/7 天</span><span class="bar"><i style="width:${n / 7 * 100}%"></i></span></a>`; }).join('')}</section>` : ''}
+    ${restCard()}
+    ${questCard()}
     ${digCard()}
     ${pulseCard()}
     <section>
@@ -356,6 +361,8 @@ function renderHome(app) {
   bindStudy(app);
   $$('[data-gostudy]', app).forEach(b => b.onclick = () => goTo(`#/topic/${b.dataset.gostudy}`, 'study'));
   bindInterest(app);
+  bindQuest(app);
+  bindRest(app);
 }
 
 // ================= 探索 =================
@@ -405,6 +412,37 @@ function renderDiscover(app) {
 }
 
 // ================= Deep Dive =================
+let topicFull = null; // 展開完整內容的主題
+const deckIdx = {}; // 每個主題看到第幾張卡（這次開啟期間記住）
+function bindDeck(root, id) {
+  const deck = $('.deck', root); if (!deck) return;
+  const n = +deck.dataset.n, sl = $$('.slide', deck), bars = $$('.bar', deck);
+  const go = i => {
+    i = Math.max(0, Math.min(n - 1, i)); deckIdx[id] = i;
+    sl.forEach((x, k) => { x.classList.toggle('cur', k === i); x.setAttribute('aria-hidden', k !== i); });
+    bars.forEach((x, k) => x.classList.toggle('on', k <= i));
+    $('.count span', deck).textContent = i + 1;
+    deck.classList.toggle('atend', i === n - 1); deck.classList.toggle('atstart', i === 0);
+  };
+  const cur = () => deckIdx[id] || 0;
+  go(cur());
+  $$("[data-dstep]", deck).forEach(b => b.onclick = e => { e.stopPropagation(); go(cur() + +b.dataset.dstep); });
+  bars.forEach(b => b.onclick = e => { e.stopPropagation(); go(+b.dataset.go); });
+  deck.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { go(cur() + 1); e.preventDefault(); } if (e.key === 'ArrowLeft') { go(cur() - 1); e.preventDefault(); } });
+  // 點卡片左三分之一回上一張、其他地方下一張（點到按鈕和連結不算）；手指左右滑也可以
+  let x0 = null, y0 = null, moved = false;
+  deck.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; moved = false; });
+  deck.addEventListener('pointerup', e => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0; x0 = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { moved = true; go(cur() + (dx < 0 ? 1 : -1)); }
+  });
+  $('.slides', deck).addEventListener('click', e => {
+    if (moved || e.target.closest('a,button,input,label')) return;
+    const r = deck.getBoundingClientRect();
+    go(cur() + (e.clientX - r.left < r.width / 3 ? -1 : 1));
+  });
+}
 function renderTopic(app, id) {
   const t = T[id];
   if (!t) { app.innerHTML = '<p class="muted">找不到這個主題。</p><a class="btn" href="#/discover">回到探索</a>'; return; }
@@ -421,6 +459,7 @@ function renderTopic(app, id) {
     bindCards(app); return;
   }
   if (!S.viewed[id]) { S.viewed[id] = today(); log('view', id); save(); }
+  if (['study', 'do', 'lens'].includes(scrollTarget)) topicFull = id;
   const saved = !!S.saved[id];
   const rel = t.related.map(r => T[r]).filter(Boolean);
   const more = S.moreRel === id ? [...new Set(rel.flatMap(r => r.related))].filter(x => x !== id && !t.related.includes(x)).map(x => T[x]).slice(0, 4) : [];
@@ -429,23 +468,31 @@ function renderTopic(app, id) {
   if (t.cat === 'hobby') action = ch ? `<a class="btn primary" href="#/challenge/${id}">${ch.finished ? '看挑戰紀錄' : '繼續七天挑戰'}</a>` : `<button class="btn primary" data-act="start">開始七天挑戰</button>`;
   if (t.cat === 'knowledge') action = S.read[id] ? '<span class="done-tag">已讀完</span>' : '<button class="btn primary" data-act="read">我讀完了</button>';
   if (t.cat === 'experience') action = ex.done ? '<span class="done-tag">已完成這個體驗</span>' : '<a class="btn primary" href="#do">我要去做</a>';
+  // 滑動卡片（2026-12-08 使用者回饋「太多字了不想看」）：一張卡一個重點，完整內容收在最後
+  const tr = TRY[id];
+  const slides = [
+    `<div class="sl cover">${visual(t, 'wide')}<div class="covtxt"><p class="kicker"><span class="cat">${CATS[t.cat].en}</span><span>${esc(t.time)}</span><span>${dots(t.diff)} ${diffLabel(t.diff)}</span></p><h1><span class="ticon">${icon(t.id, 30)}</span>${esc(t.title)}</h1><p class="lede">${esc(t.sub)}</p><p class="swipehint">往左滑或點右邊，下一張 →</p></div></div>`,
+    `<div class="sl"><p class="slk">一句話認識</p><p class="big">${esc(t.intro)}</p></div>`,
+    `<div class="sl"><p class="slk">為什麼有趣</p><ul class="whylist">${t.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`,
+    ...t.concepts.map((c, i) => `<div class="sl concept-sl"><p class="slk">${t.cat === 'experience' ? '小技巧' : '關鍵概念'} ${i + 1}/${t.concepts.length}</p><h2>${esc(c.t)}</h2><p class="big">${esc(c.d)}</p></div>`),
+    `<div class="sl"><p class="slk">你可能不知道</p><ol class="facts">${t.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ol></div>`,
+    ...(tr ? [`<div class="sl"><p class="slk">5 分鐘小試</p><p class="big">${esc(tr[0])}</p><p class="muted small">做完留意一下：會不會想再多做一點？</p></div>`] : []),
+    `<div class="sl last"><p class="slk">看完了！</p><h2>${esc(t.title)}</h2><p class="muted">接下來想怎麼做？</p>
+      <div class="actions col">${action}<button class="btn icon ${saved ? 'on' : ''}" id="saveT">${saved ? '♥ 已收藏' : '♡ 收藏'}</button><button class="btn" data-newlog="${id}">＋ 打卡：我自己去學了</button><button class="btn ghost" data-full="1">看完整內容 ↓</button></div></div>`,
+  ];
+  const full = topicFull === id;
+  const di = Math.min(deckIdx[id] || 0, slides.length - 1);
   app.innerHTML = `
     <article class="dive cat-${t.cat}">
-      <header class="dhero">
-        ${visual(t, 'wide')}
-        <div class="dtitle">
-          <p class="kicker"><span class="cat">${CATS[t.cat].en}</span><span>${esc(t.time)}</span><span>${dots(t.diff)} ${diffLabel(t.diff)}</span></p>
-          <h1><span class="ticon">${icon(t.id, 30)}</span>${esc(t.title)}</h1>
-          <p class="lede">${esc(t.sub)}</p>
-          <div class="actions">${action}<button class="btn icon ${saved ? 'on' : ''}" id="saveT">${saved ? '♥ 已收藏' : '♡ 收藏'}</button><a class="btn ghost" href="#related">延伸探索 ↓</a></div>
-        </div>
-      </header>
+      <section class="deck" tabindex="0" aria-roledescription="輪播" aria-label="${esc(t.title)} 重點卡片" data-n="${slides.length}">
+        <div class="bars">${slides.map((_, i) => `<button class="bar ${i <= di ? 'on' : ''}" data-go="${i}" aria-label="第 ${i + 1} 張"></button>`).join('')}</div>
+        <div class="slides">${slides.map((h, i) => `<div class="slide ${i === di ? 'cur' : ''}" aria-hidden="${i !== di}">${h}</div>`).join('')}</div>
+        <button class="dnav prev" data-dstep="-1" aria-label="上一張">‹</button><button class="dnav next" data-dstep="1" aria-label="下一張">›</button>
+        <p class="count"><span>${di + 1}</span> / ${slides.length}</p>
+      </section>
       ${curArt() ? `<p class="artnote"><b>插圖畫風：${ART_NAME[curArt()]}</b>　${esc(ART_DESC[curArt()])}${ART_TOPIC[curArt()] && ART_TOPIC[curArt()] !== id ? `　<a href="#/topic/${ART_TOPIC[curArt()]}">認識${ART_NAME[curArt()]} →</a>` : ''}</p>` : ''}
-
-      <section class="block intro"><h2 class="sec">簡介</h2><p class="dropcap">${esc(t.intro)}</p></section>
-      <section class="block"><h2 class="sec">為什麼有趣</h2><ul class="whylist">${t.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></section>
-      ${lensSection(t)}
-      <section class="block"><h2 class="sec">${t.cat === 'experience' ? '怎麼做得更好' : '關鍵概念'}</h2><div class="concepts">${t.concepts.map((c, i) => `<div class="concept"><span class="cn">${String(i + 1).padStart(2, '0')}</span><h3>${esc(c.t)}</h3><p>${esc(c.d)}</p></div>`).join('')}</div></section>
+      <div class="fulltoggle"><button class="btn ${full ? '' : 'primary'}" data-full="${full ? 0 : 1}">${full ? '收起完整內容 ↑' : '看完整內容（深入、書單、練習、自學紀錄）↓'}</button></div>
+      <div class="fullbody" id="full" ${full ? '' : 'hidden'}>
       ${t.deep ? `<section class="block deep"><h2 class="sec">深入一點</h2>${t.deep.map(p => `<p>${esc(p)}</p>`).join('')}</section>` : ''}
       ${t.gear ? `<section class="block two"><div><h2 class="sec">入門裝備</h2><ul class="plain">${t.gear.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div><div><h2 class="sec">新手常犯的錯</h2><ul class="plain warn">${t.mistakes.map(g => `<li>${esc(g)}</li>`).join('')}</ul></div></section>` : ''}
       ${t.steps ? `<section class="block" id="do"><h2 class="sec">實際去做</h2>
@@ -453,7 +500,6 @@ function renderTopic(app, id) {
         ${ex.done ? reflectionView(ex) : ex.steps.filter(Boolean).length === t.steps.length ? reflectionForm('exp') : '<p class="muted small">三步都完成後，可以寫下心得。</p>'}
         ${t.taichung ? `<div class="local"><h3>在台中可以去</h3><ul class="plain">${t.taichung.map(p => `<li><b>${esc(p.name)}</b>　${esc(p.note)}</li>`).join('')}</ul><p class="muted small">開放時間和活動常變動，出發前請先查詢。</p></div>` : ''}
       </section>` : ''}
-      <section class="block"><h2 class="sec">你可能不知道</h2><ol class="facts">${t.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ol></section>
       <section class="block"><h2 class="sec">下一步</h2><ul class="nextlist">${t.next.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
         ${t.cat === 'knowledge' && S.read[id] ? reflectionView(S.read[id]) : ''}
         <div class="actions" style="margin-top:16px">${action}</div></section>
@@ -461,13 +507,18 @@ function renderTopic(app, id) {
         ${t.reads?.length ? `<div class="books">${t.reads.map(b => `<div class="book"><span class="spine"></span><div><h3>${esc(b.t)}</h3><p class="author">${esc(b.a)}</p><p>${esc(b.w)}</p></div></div>`).join('')}</div>` : ''}
         ${t.practice?.length ? `<h3 class="subhead">動手練習</h3><ol class="practice">${t.practice.map(p => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}
       </section>` : ''}
+      ${lensSection(t)}
       ${studySection(t)}
+      </div>
       ${pairSection(t)}
       <section class="block" id="related"><h2 class="sec">相關主題</h2>
         <div class="grid three">${rel.map(r => card(r)).join('')}</div>
         ${S.moreRel === id ? (more.length ? `<h2 class="sec" style="margin-top:28px">再延伸一點</h2><div class="grid three">${more.map(r => card(r)).join('')}</div>` : '<p class="muted">已經沒有更遠的相關主題了。</p>') : `<button class="btn" id="moreRel" style="margin-top:16px">✦ 找更多相關主題</button>`}
       </section>
     </article>`;
+  bindDeck(app, id);
+  $$('[data-full]', app).forEach(b => b.onclick = () => { topicFull = b.dataset.full === '1' ? id : null; render(); if (topicFull) $('#full')?.scrollIntoView(); });
+  $$('a[href="#do"]', app).forEach(a => a.onclick = e => { e.preventDefault(); topicFull = id; render(); $('#do')?.scrollIntoView(); });
   $('#saveT').onclick = () => { toggleSave(id); render(); };
   $('#moreRel')?.addEventListener('click', () => { S.moreRel = id; save(); render(); $('#related').scrollIntoView(); });
   $$('[data-act="start"]', app).forEach(b => b.onclick = () => { S.challenges[id] = { start: today(), days: {} }; log('challenge', id); save(); location.hash = `#/challenge/${id}`; });
@@ -564,7 +615,7 @@ function openQuiz(id) {
 
 // ================= 延伸學習與自學紀錄 =================
 const KW = { sleep: '睡眠', microbiome: '腸道菌叢', bauhaus: '包浩斯', compound: '複利', memory: '記憶 心理學', llm: '大型語言模型', cooking: '家常菜 做法', running: '跑步 新手', python: 'Python 入門', bouldering: '抱石', plants: '室內植物 照顧', museum: '台中 博物館', neighborhood: '台中 老街 散步', photowalk: '街頭攝影', sunrise: '日出', market: '傳統市場', detox: '數位排毒', concert: '現場演出', hiking: '台中 郊山', stargaze: '觀星 入門', volunteer: '志工', stoic: '斯多葛主義', habit: '習慣 養成', filmlang: '電影語言 鏡頭', weather: '氣象學', index: '指數基金', hero: '英雄旅程 坎伯', wabisabi: '侘寂', strength: '重量訓練 入門', swim: '游泳 入門', writing: '寫作 練習', video: '手機 影片剪輯', piano: '鋼琴 入門', bread: '麵包 做法', basketball: '籃球 基本動作', cycling: '單車 路線', camping: '露營 新手', solotrip: '一個人旅行', pottery: '陶藝', usedbooks: '二手書店', letter: '手寫信', bookclub: '讀書會', sunset: '夕陽', movie: '電影 推薦', botanic: '植物 辨識', etymology: '英文字根', chinesechar: '漢字 演變', rock: '搖滾樂 歷史', hiphop: '嘻哈 歷史', soundsci: '泛音 音律', linguistics: '語言相對論', platform: '平台經濟', marketing: '品牌行銷', coffeechain: '咖啡 供應鏈', inflation: '通貨膨脹 利率', beatmaking: 'beat 製作', lyrics: '英文歌詞 學英文', english: '英文口說 練習', calligraphy: '書法 入門', origbook: '英文原文書 推薦', arduino: 'Arduino 入門', website: '個人網站 製作', lightroom: 'Lightroom 修圖', mealprep: '備餐', budget: '記帳 預算', badminton: '羽球 入門', sportmeal: '增肌 飲食', dance: '舞蹈 入門', album: '經典專輯', poetry: '現代詩', foreignmenu: '外語 點餐', roadrace: '5K 路跑 訓練', baseball: '中華職棒', nightmarket: '夜市 小吃', marketstall: '市集 擺攤', cookingclass: '料理課', teatasting: '品茶 入門' };
-const kwOf = t => KW[t.id] || t.title;
+const kwOf = t => KW[t.id] || t.kw || t.title;
 const STUDY_TYPES = [['book', '讀書'], ['video', '看影片'], ['article', '讀文章'], ['practice', '實作'], ['outing', '出門'], ['talk', '跟人聊']];
 const STYPE = Object.fromEntries(STUDY_TYPES);
 const fmtMin = m => m >= 60 ? `${Math.floor(m / 60)} 小時${m % 60 ? ` ${m % 60} 分` : ''}` : `${m} 分鐘`;
@@ -578,7 +629,7 @@ function searchLinks(t) {
 function logItem(l, withTopic) {
   const u = safeUrl(l.url);
   return `<li class="slog">
-    <p class="kicker"><span class="cat">${esc(STYPE[l.type] || '自學')}</span><span>${md(l.date)}</span><span>${fmtMin(l.min)}</span>${withTopic && T[l.topic] ? `<a href="#/topic/${l.topic}">${esc(T[l.topic].title)}</a>` : ''}</p>
+    <p class="kicker"><span class="cat">${STUDY_ICON[l.type] || ''} ${esc(STYPE[l.type] || '自學')}</span><span>${md(l.date)}</span><span>${fmtMin(l.min)}</span>${MOOD[l.mood] ? `<span title="${MOOD[l.mood].n}">${MOOD[l.mood].e}</span>` : ''}${l.src === 'quest' ? '<span>任務卡</span>' : ''}${withTopic && T[l.topic] ? `<a href="#/topic/${l.topic}">${esc(T[l.topic].title)}</a>` : ''}</p>
     ${l.text ? `<p class="stext">${esc(l.text)}</p>` : ''}
     ${u ? `<p class="small"><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\//, '').slice(0, 60))} ↗</a></p>` : ''}
     <button class="linkbtn" data-editlog="${l.id}">編輯</button>
@@ -593,7 +644,7 @@ function studySection(t) {
     <div class="actions">${searchLinks(t)}</div>
     <h3 class="subhead">我的自學紀錄${mine.length ? `・${mine.length} 筆、共 ${fmtMin(mine.reduce((s, l) => s + l.min, 0))}` : ''}</h3>
     ${mine.length ? `<ul class="slogs">${mine.map(l => logItem(l, false)).join('')}</ul>` : '<p class="muted small">還沒有紀錄。</p>'}
-    <div class="actions" style="margin-top:12px"><button class="btn primary" data-newlog="${t.id}">＋ 我自己去學了</button></div>
+    <div class="actions" style="margin-top:12px"><button class="btn primary" data-newlog="${t.id}">＋ 打卡：我自己去學了</button></div>
   </section>`;
 }
 function bindStudy(root, topic) {
@@ -604,19 +655,46 @@ function topicOptions(sel) {
   const ok = TOPICS.filter(t => unlocked(t.id) || t.id === sel);
   return Object.keys(CATS).map(c => `<optgroup label="${CATS[c].zh}">${ok.filter(t => t.cat === c).map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</optgroup>`).join('');
 }
+// 自學紀錄改成點選打卡（2026-12-08 使用者回饋「填自學紀錄有點 PTSD」）：怎麼學、多久、感覺都用點的，寫字變選填；送出後有經驗值、等級、連續天數的獎勵畫面
+const STUDY_ICON = { book: '📖', video: '▶️', article: '📰', practice: '🛠️', outing: '🚶', talk: '💬' };
+const MOODS = [['wow', '🤩', '超有趣'], ['good', '🙂', '不錯'], ['meh', '😐', '普通'], ['hard', '😵', '好難']];
+const MOOD = Object.fromEntries(MOODS.map(([k, e, n]) => [k, { e, n }]));
+const MIN_OPTS = [10, 15, 30, 45, 60, 90, 120];
+const XP_LV = 100;
+const xpOf = l => 10 + Math.floor(Math.min(l.min, 120) / 5) + (l.src === 'quest' ? 10 : 0);
+const REST_XP = 8;
+const totalXp = () => S.logs.reduce((s, l) => s + xpOf(l), 0) + (S.rests || []).length * REST_XP;
+// 生活平衡（2026-12-08 使用者選：首頁休息卡＋任務卡混入休息任務）：休息也算進經驗值和連續天數
+const REST_TASKS = ['離開螢幕，看窗外最遠的地方 3 分鐘。', '閉上眼睛，完整聽一首喜歡的歌。', '站起來伸展肩膀和脖子 5 分鐘。', '倒一杯水，慢慢喝完，什麼都不做。', '出門走 10 分鐘，不帶耳機、不看手機。', '躺下來做 10 次慢慢的深呼吸。', '把桌面清一小塊，只留下一樣東西。', '泡一杯茶，等它涼到可以喝之前什麼都不做。', '寫下今天三件還不錯的小事。', '傳一則訊息問候一個很久沒聯絡的人。', '到陽台或窗邊曬 5 分鐘太陽。', '小睡 15–20 分鐘，設好鬧鐘。', '把手機放到另一個房間 30 分鐘。', '洗個熱水澡，慢慢洗。', '隨手畫一個你眼前的東西，畫得醜也沒關係。'];
+const lvOf = xp => Math.floor(xp / XP_LV) + 1;
+// 連續天數：今天或昨天有打卡，往回數每天都有
+function streak() {
+  const days = new Set([...S.logs.map(l => l.date), ...(S.rests || []).map(r => r.date)]);
+  let d = days.has(today()) ? 0 : 1, n = 0;
+  while (days.has(daysAgo(d))) { n++; d++; }
+  return n;
+}
+function xpBar() {
+  const xp = totalXp(), lv = lvOf(xp), into = xp % XP_LV, st = streak();
+  return `<div class="xpbar"><span class="lvbadge">Lv ${lv}</span><span class="xptrack"><i style="width:${into / XP_LV * 100}%"></i></span><span class="small">${into}/${XP_LV} XP</span>${st ? `<span class="streak" title="連續打卡天數">🔥 ${st} 天</span>` : ''}</div>`;
+}
 function openLog(l) {
   if (!l) return;
   const editing = !!l.id;
   const m = $('#modal');
-  m.innerHTML = `<form class="sheet logform" novalidate>
-    <h3>${editing ? '編輯自學紀錄' : '我自己去學了'}</h3>
-    <label class="field">主題<select name="topic" required><option value="">選一個主題</option>${topicOptions(l.topic)}</select></label>
-    <fieldset class="field"><legend>怎麼學的</legend><div class="opts chips">${STUDY_TYPES.map(([v, n], i) => `<label class="opt"><input type="radio" name="type" value="${v}" ${(l.type || 'book') === v ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>
-    <label class="field">花了幾分鐘<input type="number" name="min" min="1" max="600" step="1" inputmode="numeric" value="${l.min || 30}" required></label>
-    <label class="field">學到什麼、做了什麼<textarea name="text" rows="4" maxlength="800" placeholder="例如：看完一支講黑洞影像的影片，原來那個亮環是……" required>${esc(l.text || '')}</textarea></label>
-    <label class="field">連結（選填，文章或影片網址）<input type="url" name="url" maxlength="500" placeholder="https://" value="${esc(l.url || '')}"></label>
+  const curMin = l.min || 30;
+  m.innerHTML = `<form class="sheet logform play" novalidate>
+    <h3>${editing ? '編輯打卡' : '打卡！我自己去學了'}</h3>
+    <label class="field">學了哪個主題<select name="topic" required><option value="">選一個主題</option>${topicOptions(l.topic)}</select></label>
+    <fieldset class="field"><legend>怎麼學的</legend><div class="tiles">${STUDY_TYPES.map(([v, n]) => `<label class="tile"><input type="radio" name="type" value="${v}" ${(l.type || 'book') === v ? 'checked' : ''}><span><b>${STUDY_ICON[v]}</b>${n}</span></label>`).join('')}</div></fieldset>
+    <fieldset class="field"><legend>花了多久</legend><div class="opts chips">${(MIN_OPTS.includes(curMin) ? MIN_OPTS : [...MIN_OPTS, curMin].sort((a, b) => a - b)).map(v => `<label class="opt"><input type="radio" name="min" value="${v}" ${v === curMin ? 'checked' : ''}><span>${fmtMin(v)}</span></label>`).join('')}</div></fieldset>
+    <fieldset class="field"><legend>感覺如何</legend><div class="moods">${MOODS.map(([k, e, n]) => `<label class="mood"><input type="radio" name="mood" value="${k}" ${(l.mood || 'good') === k ? 'checked' : ''}><span><b>${e}</b>${n}</span></label>`).join('')}</div></fieldset>
+    <details class="more" ${l.text || l.url ? 'open' : ''}><summary>想多寫一點？（選填）</summary>
+      <label class="field">學到什麼<textarea name="text" rows="3" maxlength="800" placeholder="一句話就好，不寫也可以">${esc(l.text || '')}</textarea></label>
+      <label class="field">連結<input type="url" name="url" maxlength="500" placeholder="https://" value="${esc(l.url || '')}"></label>
+    </details>
     <p class="err" id="logerr" hidden></p>
-    <div class="row"><button class="btn primary" type="submit">${editing ? '儲存' : '記下來'}</button><button class="linkbtn" type="button" id="lcancel">取消</button>${editing ? '<button class="btn danger" type="button" id="ldel">刪除</button>' : ''}</div>
+    <div class="row"><button class="btn primary big" type="submit">${editing ? '儲存' : '打卡 ✓'}</button><button class="linkbtn" type="button" id="lcancel">取消</button>${editing ? '<button class="btn danger" type="button" id="ldel">刪除</button>' : ''}</div>
   </form>`;
   m.hidden = false;
   const f = $('form', m);
@@ -627,19 +705,135 @@ function openLog(l) {
     const fd = new FormData(f);
     const topic = String(fd.get('topic') || ''), min = Math.round(+fd.get('min')), text = String(fd.get('text') || '').trim(), url = String(fd.get('url') || '').trim();
     const miss = [];
-    if (!T[topic]) miss.push('主題'); if (!(min >= 1 && min <= 600)) miss.push('分鐘（1–600）'); if (!text) miss.push('學到什麼');
+    if (!T[topic]) miss.push('主題'); if (!(min >= 1 && min <= 600)) miss.push('時間');
     if (url && !safeUrl(url)) miss.push('連結要以 http:// 或 https:// 開頭');
     if (miss.length) { const el = $('#logerr', m); el.hidden = false; el.textContent = `請確認：${miss.join('、')}`; return; }
-    const rec = { topic, type: String(fd.get('type') || 'book'), min, text, url, date: l.date || today() };
-    const before = pts(T[topic]);
-    if (editing) Object.assign(S.logs.find(x => x.id === l.id), rec);
-    else { S.logs.push(Object.assign(rec, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) })); log('study', topic, text); if (!S.viewed[topic]) S.viewed[topic] = today(); }
-    save(); closeModal(); render();
-    if (editing) { toast('已更新。'); return; }
-    const gain = pts(T[topic]) - before;
-    const total = S.logs.reduce((s, x) => s + x.min, 0);
-    toast(`記下來了！累積自學 ${fmtMin(total)}${gain > 0 ? `，「${T[topic].title}」技能樹 +${gain}` : ''}。`, '看我的紀錄', () => goTo('#/journey', 'studylog'));
+    const rec = { topic, type: String(fd.get('type') || 'book'), min, mood: String(fd.get('mood') || 'good'), text, url, date: l.date || today() };
+    if (editing) { Object.assign(S.logs.find(x => x.id === l.id), rec); save(); closeModal(); render(); toast('已更新。'); return; }
+    addLog(rec);
   };
+}
+// 新增一筆紀錄並顯示獎勵畫面（打卡和任務卡共用）
+function addLog(rec) {
+  const t = T[rec.topic];
+  const beforePts = pts(t), beforeXp = totalXp(), beforeSt = streak();
+  S.logs.push(Object.assign(rec, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }));
+  log('study', rec.topic, rec.text); if (!S.viewed[rec.topic]) S.viewed[rec.topic] = today();
+  save(); render();
+  celebrate({ t, gain: pts(t) - beforePts, xp0: beforeXp, xp1: totalXp(), st0: beforeSt, st1: streak(), quest: rec.src === 'quest' });
+}
+function addRest(task, quest) {
+  const xp0 = totalXp(), st0 = streak();
+  S.rests = S.rests || []; S.rests.push({ date: today(), task }); if (S.rests.length > 400) S.rests.shift();
+  log('rest', null, task); save(); render();
+  celebrate({ t: null, gain: 0, xp0, xp1: totalXp(), st0, st1: streak(), quest, rest: true });
+}
+// 首頁「該休息了」卡：最近學很多（7 天 3 小時以上、今天打卡 2 次以上，或連續 3 天以上）而今天還沒休息時出現
+function restCard() {
+  const weekAgo = daysAgo(6);
+  const weekMin = S.logs.filter(l => l.date >= weekAgo).reduce((s, l) => s + l.min, 0);
+  const todayN = S.logs.filter(l => l.date === today()).length;
+  const busy = weekMin >= 180 || todayN >= 2 || streak() >= 3;
+  if (!busy || (S.rests || []).some(r => r.date === today())) return '';
+  const i = (S.restPick?.date === today() ? S.restPick.i : hash(today()) % REST_TASKS.length);
+  const why = todayN >= 2 ? `今天已經打卡 ${todayN} 次了` : weekMin >= 180 ? `這 7 天學了 ${fmtMin(weekMin)}` : `你已經連續 ${streak()} 天在學東西`;
+  return `<section class="block restblk"><h2 class="sec">該休息一下了</h2>
+    <div class="qcard rest"><p class="kicker"><span class="cat">休息</span><span>約 5 分鐘</span><span>+${REST_XP} XP</span></p>
+      <p>${why}，很棒。休息也是進度的一部分，做完一樣算打卡。</p>
+      <p class="qtask">🍵 ${esc(REST_TASKS[i])}</p>
+      <div class="actions"><button class="btn primary" data-rest="${i}">休息完了</button><button class="btn" data-restswap="1">換一個</button></div></div></section>`;
+}
+function bindRest(root) {
+  $$('[data-rest]', root).forEach(b => b.onclick = () => addRest(REST_TASKS[+b.dataset.rest], false));
+  $$('[data-restswap]', root).forEach(b => b.onclick = () => { const cur = S.restPick?.date === today() ? S.restPick.i : hash(today()) % REST_TASKS.length; S.restPick = { date: today(), i: (cur + 1 + Math.floor(Math.random() * (REST_TASKS.length - 1))) % REST_TASKS.length }; persist(); render(); });
+}
+function celebrate({ t, gain, xp0, xp1, st0, st1, quest, rest }) {
+  const m = $('#modal');
+  const lv0 = lvOf(xp0), lv1 = lvOf(xp1), up = lv1 > lv0;
+  const from = up ? 0 : (xp0 % XP_LV) / XP_LV * 100, to = (xp1 % XP_LV) / XP_LV * 100;
+  const conf = Array.from({ length: 18 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${(i % 6) * 0.08}s;--r:${(i * 53) % 360}deg"></i>`).join('');
+  m.innerHTML = `<div class="sheet reward" role="dialog" aria-label="打卡成功">
+    <div class="confetti" aria-hidden="true">${conf}</div>
+    <p class="eyebrow">${rest ? '休息完成，充電中 🍵' : quest ? '任務完成' : '打卡成功'}</p>
+    <p class="xpgain">+${xp1 - xp0} <small>XP</small></p>
+    <div class="xpbar big"><span class="lvbadge ${up ? 'up' : ''}">Lv ${lv1}</span><span class="xptrack"><i style="--from:${from}%;--to:${to}%"></i></span><span class="small">${xp1 % XP_LV}/${XP_LV}</span></div>
+    <ul class="rewards">
+      ${up ? `<li class="pop">⭐ 升級了！現在是 Lv ${lv1}</li>` : ''}
+      ${gain > 0 && t ? `<li class="pop">🌱 技能樹「${esc(t.title)}」+${gain}</li>` : ''}
+      <li class="pop">🔥 連續打卡 ${st1} 天${st1 > st0 && st1 > 1 ? '，又多一天！' : st1 === 1 ? '，明天再來就是 2 天' : ''}</li>
+    </ul>
+    <div class="row"><button class="btn primary big" id="rok">好耶</button><button class="linkbtn" id="rlog">看我的紀錄</button></div>
+  </div>`;
+  m.hidden = false;
+  $('#rok', m).onclick = closeModal;
+  $('#rlog', m).onclick = () => { closeModal(); goTo('#/journey', 'studylog'); };
+}
+
+// 首頁任務卡：抽一張 5–20 分鐘的小任務，做完就打卡（一天最多抽 3 張、每張可換 2 次）
+const QUEST_MAX = 3, QUEST_SWAP = 2;
+const RARITY = { 5: ['小試', 'r1'], 15: ['練習', 'r2'], 20: ['挑戰', 'r3'] };
+function questPool() {
+  const seen = TOPICS.filter(t => !S.dismissed[t.id] && (S.viewed[t.id] || S.saved[t.id]));
+  const base = seen.length >= 3 ? seen : ranked().slice(0, 12).map(x => x.t);
+  const out = [];
+  base.forEach(t => {
+    if (TRY[t.id]) out.push({ id: t.id, task: TRY[t.id][0], min: 5 });
+    (t.practice || []).forEach(p => out.push({ id: t.id, task: p, min: 15 }));
+    if (t.next?.[0]) out.push({ id: t.id, task: t.next[0], min: 20 });
+  });
+  // 混入休息任務：大約每四張有一張是休息
+  const nRest = Math.max(2, Math.round(out.length / 3));
+  shuffled(REST_TASKS, hash(today())).slice(0, nRest).forEach(([task]) => out.push({ id: 'rest', task, min: 5 }));
+  return out;
+}
+function drawQuest() {
+  const done = S.quest?.date === today() ? S.quest.done : [];
+  const pool = questPool().filter(q => !done.some(d => d.task === q.task) && q.task !== S.quest?.cur?.task);
+  if (!pool.length) return null;
+  return pool[Math.floor(rng(Date.now())() * pool.length)];
+}
+function questCard() {
+  if (!S.quest || S.quest.date !== today()) S.quest = { date: today(), cur: null, swaps: 0, done: [] };
+  const q = S.quest, cur = q.cur && (T[q.cur.id] || q.cur.id === 'rest') ? q.cur : null, left = QUEST_MAX - q.done.length;
+  let body;
+  if (cur && cur.id === 'rest') {
+    body = `<div class="qcard flip rest">
+      <p class="kicker"><span class="cat">休息</span><span>約 5 分鐘</span><span>+${REST_XP} XP</span></p>
+      <p class="qtopic">🍵 生活平衡</p>
+      <p class="qtask">${esc(cur.task)}</p>
+      <div class="actions"><button class="btn primary" data-quest="done">休息完了</button>${q.swaps < QUEST_SWAP ? `<button class="btn" data-quest="swap">換一張（剩 ${QUEST_SWAP - q.swaps} 次）</button>` : ''}</div>
+    </div>`;
+  } else if (cur) {
+    const t = T[cur.id], [rn, rc] = RARITY[cur.min] || RARITY[5];
+    body = `<div class="qcard flip ${rc} cat-${t.cat}">
+      <p class="kicker"><span class="cat">${rn}</span><span>約 ${cur.min} 分鐘</span><span>+${xpOf({ min: cur.min, src: 'quest' })} XP</span></p>
+      <p class="qtopic"><span class="ticon">${icon(t.id, 22)}</span><a href="#/topic/${t.id}">${esc(t.title)}</a></p>
+      <p class="qtask">${esc(cur.task)}</p>
+      <div class="actions"><button class="btn primary" data-quest="done">完成了！</button>${q.swaps < QUEST_SWAP ? `<button class="btn" data-quest="swap">換一張（剩 ${QUEST_SWAP - q.swaps} 次）</button>` : ''}</div>
+    </div>`;
+  } else if (left > 0) {
+    body = `<button class="qcard back" data-quest="draw" aria-label="抽一張任務卡"><span class="qmark">✦</span><b>${q.done.length ? '再抽一張' : '抽今天的任務卡'}</b><span class="small">5–20 分鐘的小任務，做完就打卡拿經驗值・今天還能抽 ${left} 張</span></button>`;
+  } else {
+    body = `<div class="qcard doneall"><span class="qmark">✓</span><b>今天的 ${QUEST_MAX} 張任務都完成了</b><span class="small">明天再來抽新的。</span></div>`;
+  }
+  return `<section class="block quest"><h2 class="sec">今日任務卡</h2>${S.logs.length ? xpBar() : ''}${body}
+    ${q.done.length ? `<ul class="qdone">${q.done.map(d => `<li>✓ ${esc(T[d.id]?.title || '休息')}：${esc(d.task)}</li>`).join('')}</ul>` : ''}</section>`;
+}
+function bindQuest(root) {
+  $$('[data-quest]', root).forEach(b => b.onclick = () => {
+    const q = S.quest, k = b.dataset.quest;
+    if (k === 'draw' || k === 'swap') {
+      const n = drawQuest();
+      if (!n) { toast('目前沒有可以抽的任務，先去探索幾個主題吧。'); return; }
+      if (k === 'swap') q.swaps++;
+      q.cur = n; persist(); render(); return;
+    }
+    if (k === 'done' && q.cur) {
+      const cur = q.cur; q.done.push(cur); q.cur = null;
+      if (cur.id === 'rest') { addRest(cur.task, true); return; }
+      addLog({ topic: cur.id, type: 'practice', min: cur.min, mood: 'good', text: cur.task, url: '', date: today(), src: 'quest' });
+    }
+  });
 }
 // 首頁「接著挖深」：挑一個完成了、但還沒有自學紀錄滿 2 筆的主題，附一個具體的下一步，每天換一個
 function digCard() {
@@ -654,7 +848,7 @@ function digCard() {
       <p class="kicker"><span class="cat">${CATS[pick.cat].en}</span><span>你已經完成了這個主題</span><span>自學 ${logsOf(pick.id).length}/2</span></p>
       <h3><a href="#/topic/${pick.id}">${esc(pick.title)}</a></h3>
       <p>今天可以試試：${esc(idea)}</p>
-      <div class="actions"><button class="btn primary" data-newlog="${pick.id}">＋ 學完記一筆</button><button class="btn" data-gostudy="${pick.id}">找延伸資料</button></div>
+      <div class="actions"><button class="btn primary" data-newlog="${pick.id}">＋ 學完打卡</button><button class="btn" data-gostudy="${pick.id}">找延伸資料</button></div>
     </div></div></section>`;
 }
 
@@ -778,7 +972,7 @@ function renderChallenge(app, id) {
 }
 
 // ================= My Journey =================
-const EV = { undismiss: '放回了', start: '開始了 EXPLORE', view: '探索了', save: '收藏了', challenge: '開始七天挑戰：', day: '完成', chdone: '完成挑戰：', exp: '開始體驗：', expdone: '完成體驗：', read: '讀完了', shuffle: '抽了一次新發現', dismiss: '略過了', profile: '更新了興趣設定', quit: '放棄挑戰：', study: '自學了' };
+const EV = { undismiss: '放回了', start: '開始了 EXPLORE', view: '探索了', save: '收藏了', challenge: '開始七天挑戰：', day: '完成', chdone: '完成挑戰：', exp: '開始體驗：', expdone: '完成體驗：', read: '讀完了', shuffle: '抽了一次新發現', dismiss: '略過了', profile: '更新了興趣設定', quit: '放棄挑戰：', study: '自學了', rest: '休息了一下' };
 function renderJourney(app) {
   const viewed = Object.keys(S.viewed);
   const catN = c => viewed.filter(id => T[id]?.cat === c).length;
@@ -812,8 +1006,9 @@ function renderJourney(app) {
       <div><b>${activeDays}</b><span>活躍天數</span></div>
     </section>
     <section class="block study" id="studylog"><h2 class="sec">我的學習紀錄</h2>
+      ${xpBar()}
       <div class="sstats"><div><b>${S.logs.length}</b><span>自學筆數</span></div><div><b>${fmtMin(totalMin)}</b><span>累積時間</span></div><div><b>${fmtMin(weekMin)}</b><span>最近 7 天</span></div><div><b>${new Set(S.logs.map(l => l.topic)).size}</b><span>延伸過的主題</span></div></div>
-      <div class="actions" style="margin:14px 0"><button class="btn primary" data-newlog="">＋ 記一筆自學</button></div>
+      <div class="actions" style="margin:14px 0"><button class="btn primary" data-newlog="">＋ 打卡自學</button></div>
       ${slog.length ? `<ul class="slogs">${slog.map(l => logItem(l, true)).join('')}</ul>` : '<p class="muted">讀完一個主題後，自己去找書、看影片、動手做，回來記一筆，就會出現在這裡。</p>'}
     </section>
     ${tempSection()}
@@ -857,9 +1052,12 @@ function donePts(t) {
 const logPts = t => Math.min(2, logsOf(t.id).length);
 const MAXPTS = 7;
 const pts = t => (S.viewed[t.id] ? 1 : 0) + (S.saved[t.id] ? 1 : 0) + donePts(t) + logPts(t);
-// 16 個興趣分枝：一個主題有幾個興趣標籤，就出現在幾個分枝（點數共用）
-const BRANCH_ORDER = ['sci', 'tech', 'biz', 'psych', 'phil', 'lang', 'hist', 'art', 'photo', 'media', 'music', 'craft', 'food', 'health', 'sport', 'nature'];
-const BRANCH_COL = { sci: '#2f5d8a', tech: '#4a6fa5', biz: '#7a6a2f', psych: '#8a4f7d', phil: '#5b4b8a', lang: '#3d7f8c', hist: '#8c5a3c', art: '#b4532a', photo: '#c47f2c', media: '#a33f4f', music: '#b05f8a', craft: '#8f6e4a', food: '#c0632f', health: '#4f8a5b', sport: '#2f7f6f', nature: '#55632b' };
+// 興趣分枝（2026-12-08 起 28 個，順序同問卷）：一個主題有幾個興趣標籤，就出現在幾個分枝（點數共用）
+const BRANCH_ORDER = INTERESTS.map(x => x[0]);
+const BRANCH_COL = { sci: '#2f5d8a', tech: '#4a6fa5', math: '#3a5f7d', space: '#2b3f6b', med: '#3f7f7a', animal: '#7a7a2f', psych: '#8a4f7d', phil: '#5b4b8a', lit: '#7a4f6a', lang: '#3d7f8c', hist: '#8c5a3c', society: '#5f6a7a', biz: '#7a6a2f', art: '#b4532a', arch: '#8a6a4f', photo: '#c47f2c', cinema: '#a33f4f', news: '#6a4a3a', radio: '#9a5f3a', social: '#b0456a', music: '#b05f8a', game: '#5a7a3a', craft: '#8f6e4a', food: '#c0632f', health: '#4f8a5b', sport: '#2f7f6f', nature: '#55632b', travel: '#3f6f9a' };
+// 分枝圓心裡放不下長名字時用的短名
+const HUB_NAME = { radio: 'Podcast', social: '網路影音', math: '數學', space: '天文', med: '醫學', animal: '動物', society: '社會法律', arch: '建築', travel: '旅行' };
+const hubName = g => HUB_NAME[g] || INT[g];
 let treeCache = null;
 function buildTree() {
   if (treeCache) return treeCache;
@@ -905,8 +1103,10 @@ function rowsOf(tiers, capAt) {
 }
 // 放射狀：每個分枝佔 360/16 度；每排的容量依半徑計算，保證和相鄰分枝的節點不重疊
 function layoutRadial(cx, cy) {
-  const T = buildTree(), pos = {}, HUB = 150, R0 = 230, ROW = 58, NODE = 48;
   const sector = 2 * Math.PI / BRANCH_ORDER.length;
+  // 分枝越多，圓心那一圈要越大，才放得下每個分枝的圓（直徑 60，間隔至少 70）
+  const HUB = Math.max(150, Math.ceil(70 / sector)), R0 = HUB + 80;
+  const T = buildTree(), pos = {}, ROW = 58, NODE = 48;
   let maxR = 0;
   BRANCH_ORDER.forEach((tag, i) => {
     const th = -Math.PI / 2 + i * sector;
@@ -997,7 +1197,7 @@ function renderTree(box) {
       });
       const total = branchPts(tag);
       hubs.push(`<g class="hub ${dim ? 'dim' : ''} ${tag === treeBranch ? '' : ''}" style="--c:${col}" transform="translate(${h.x.toFixed(1)} ${h.y.toFixed(1)})" data-hub="${tag}" tabindex="0" role="button" aria-label="放大看${esc(INT[tag])}分枝">
-        <circle r="30" class="ring"/><text y="-2" text-anchor="middle" class="hn">${esc(INT[tag])}</text><text y="13" text-anchor="middle" class="hv">${total} 點・Lv ${Math.floor(total / 10)}</text>
+        <circle r="30" class="ring"/><text y="-2" text-anchor="middle" class="hn">${esc(hubName(tag))}</text><text y="13" text-anchor="middle" class="hv">${total} 點・Lv ${Math.floor(total / 10)}</text>
         <title>${esc(INT[tag])}：${T[tag].tiers.flat().length} 個主題</title></g>`);
     });
     const tot = TOPICS.reduce((s, t) => s + pts(t), 0);
@@ -1014,7 +1214,7 @@ function renderTree(box) {
       nodes.push(nodeSvg(tag, t, p, col, false));
     });
     const total = branchPts(tag);
-    hubs.push(`<g class="hub" style="--c:${col}" transform="translate(${h.x} ${h.y})"><circle r="32" class="ring"/><text y="-2" text-anchor="middle" class="hn">${esc(INT[tag])}</text><text y="13" text-anchor="middle" class="hv">Lv ${Math.floor(total / 10)}</text><text y="54" text-anchor="middle" class="hp">${total}<tspan class="hs"> 點</tspan></text></g>`);
+    hubs.push(`<g class="hub" style="--c:${col}" transform="translate(${h.x} ${h.y})"><circle r="32" class="ring"/><text y="-2" text-anchor="middle" class="hn">${esc(hubName(tag))}</text><text y="13" text-anchor="middle" class="hv">Lv ${Math.floor(total / 10)}</text><text y="54" text-anchor="middle" class="hp">${total}<tspan class="hs"> 點</tspan></text></g>`);
   }
   const sel = treeSel && TOPICS.find(t => t.id === treeSel);
   box.innerHTML = `

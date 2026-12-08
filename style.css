@@ -412,3 +412,89 @@ svg.tree { display: block; width: 100%; height: auto; }
 .tcol ul { margin: 0; }
 .picks li, .trylist { font-size: 15px; }
 @media (max-width: 640px) { .angles, .tempcols { grid-template-columns: 1fr; } .pairs { grid-template-columns: 1fr; } .pairs .vs { justify-self: center; } }
+
+/* ===== 2026-12-08 滑動卡片（主題頁） ===== */
+.deck { position: relative; margin: 28px 0 18px; max-width: 760px; border: var(--bw) solid var(--ink); background: var(--card); border-radius: var(--r); box-shadow: var(--sh); overflow: hidden; outline: none; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.deck:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.deck .bars { position: absolute; top: 10px; left: 12px; right: 12px; z-index: 3; display: flex; gap: 4px; }
+.deck .bar { flex: 1; height: 4px; border: 0; padding: 0; background: color-mix(in srgb, var(--ink) 18%, transparent); cursor: pointer; border-radius: 2px; }
+.deck .bar.on { background: var(--c); }
+.deck .slides { position: relative; height: clamp(420px, 68vh, 560px); }
+.deck .slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; transform: translateX(24px); transition: opacity .25s, transform .25s, visibility 0s .25s; overflow-y: auto; }
+.deck .slide.cur { opacity: 1; visibility: visible; transform: none; transition: opacity .25s, transform .25s; }
+.sl { min-height: 100%; padding: 44px 26px 64px; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+.sl .slk { font: 700 12px/1 var(--sans); letter-spacing: .14em; color: var(--c); text-transform: uppercase; }
+.sl h2 { font-size: clamp(24px, 4.4vw, 34px); font-weight: var(--hw); }
+.sl .big { font-family: var(--serif); font-size: clamp(18px, 3.2vw, 22px); line-height: 1.85; }
+.sl .whylist li { font-size: clamp(17px, 3vw, 20px); }
+.sl .facts { font-size: 17px; }
+.sl.cover { padding: 0; justify-content: flex-start; gap: 0; }
+.sl.cover .vis { height: 46%; min-height: 180px; flex: none; }
+.sl.cover .covtxt { padding: 18px 26px 60px; display: grid; gap: 10px; }
+.sl.cover h1 { font-size: clamp(28px, 5vw, 44px); font-weight: var(--hw); display: flex; align-items: center; gap: 10px; }
+.swipehint { color: var(--muted); font-size: 13px; }
+.sl.last .actions.col { display: grid; gap: 10px; max-width: 340px; }
+.sl.last .actions.col .btn { justify-content: center; text-align: center; }
+.deck .dnav { position: absolute; bottom: 12px; z-index: 3; width: 40px; height: 40px; border-radius: 50%; border: var(--bw) solid var(--ink); background: var(--paper); color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+.deck .dnav.prev { left: 12px; } .deck .dnav.next { right: 12px; background: var(--ink); color: var(--paper); }
+.deck.atstart .dnav.prev, .deck.atend .dnav.next { opacity: .25; pointer-events: none; }
+.deck .count { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; font: 500 13px var(--sans); color: var(--muted); pointer-events: none; }
+.fulltoggle { margin: 6px 0 8px; }
+.fullbody { margin-top: 28px; }
+@media (max-width: 520px) { .deck { margin-left: -4px; margin-right: -4px; } .sl { padding: 40px 18px 64px; } .sl.cover .covtxt { padding: 14px 18px 60px; } }
+@media (prefers-reduced-motion: reduce) { .deck .slide, .deck .slide.cur { transition: none; transform: none; } }
+
+/* ===== 打卡表單 ===== */
+.logform.play .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tile, .mood { position: relative; cursor: pointer; }
+.tile input, .mood input { position: absolute; opacity: 0; }
+.tile span, .mood span { display: grid; justify-items: center; gap: 2px; padding: 10px 4px; border: var(--bw) solid var(--line); background: var(--card); border-radius: var(--rb); font-size: 14px; transition: transform .12s; }
+.tile b, .mood b { font-size: 24px; line-height: 1.1; font-weight: 400; }
+.tile input:checked + span, .mood input:checked + span { border-color: var(--ink); background: var(--ink); color: var(--paper); transform: scale(1.04); }
+.tile input:focus-visible + span, .mood input:focus-visible + span { outline: 2px solid var(--gold); }
+.moods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.logform .more summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 4px 0; }
+.logform .more[open] { display: grid; gap: 8px; }
+.btn.big { padding: 12px 26px; font-size: 17px; }
+
+/* ===== 經驗值、獎勵畫面 ===== */
+.xpbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 14px; font-size: 14px; }
+.lvbadge { font: 700 13px/1 var(--sans); padding: 5px 9px; background: var(--ink); color: var(--paper); border-radius: var(--rb); }
+.xptrack { flex: 1 1 140px; max-width: 320px; height: 8px; background: var(--paper2); border-radius: 4px; overflow: hidden; }
+.xptrack i { display: block; height: 100%; background: var(--gold); border-radius: 4px; }
+.streak { font-weight: 700; }
+.sheet.reward { position: relative; overflow: hidden; text-align: center; padding: 28px 20px 22px; justify-items: center; }
+.reward .xpgain { font: 900 56px/1 var(--serif); color: var(--gold); animation: pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+.reward .xpgain small { font-size: 20px; }
+.reward .xpbar { justify-content: center; width: 100%; }
+.reward .xptrack i { width: var(--to); animation: fill 1s .3s ease-out both; }
+@keyframes fill { from { width: var(--from); } to { width: var(--to); } }
+.reward .lvbadge.up { animation: pop .5s 1.1s cubic-bezier(.2, 1.6, .4, 1) both; background: var(--gold); }
+.rewards { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 8px; font-size: 16px; }
+.rewards .pop { animation: pop .4s both; }
+.rewards .pop:nth-child(2) { animation-delay: .5s; } .rewards .pop:nth-child(3) { animation-delay: .8s; } .rewards .pop:nth-child(1) { animation-delay: .25s; }
+@keyframes pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+.confetti { position: absolute; inset: 0; pointer-events: none; }
+.confetti i { position: absolute; top: -12px; left: var(--x); width: 8px; height: 12px; background: var(--c, var(--gold)); opacity: .85; transform: rotate(var(--r)); animation: drop 1.6s var(--d) ease-in both; }
+.confetti i:nth-child(3n) { background: var(--h); } .confetti i:nth-child(3n+1) { background: var(--k); } .confetti i:nth-child(3n+2) { background: var(--gold); }
+@keyframes drop { to { transform: translateY(420px) rotate(calc(var(--r) + 300deg)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .reward *, .confetti i { animation: none !important; } .reward .xptrack i { width: var(--to); } }
+
+/* ===== 今日任務卡 ===== */
+.quest .qcard { display: grid; gap: 10px; width: 100%; max-width: 520px; padding: 20px; border: var(--bw) solid var(--ink); background: var(--card); color: var(--ink); border-radius: var(--r); box-shadow: var(--sh); text-align: left; font: inherit; }
+.quest .qcard.back { cursor: pointer; justify-items: center; text-align: center; padding: 30px 20px; background: repeating-linear-gradient(45deg, var(--card) 0 10px, var(--paper2) 10px 20px); transition: transform .15s; }
+.quest .qcard.back:hover { transform: translateY(-2px) rotate(-.5deg); }
+.quest .qcard.back b { font-family: var(--serif); font-size: 20px; }
+.qmark { font-size: 34px; line-height: 1; color: var(--gold); }
+.qcard.flip { animation: flip .5s ease-out both; border-top: 6px solid var(--c); }
+@keyframes flip { from { transform: rotateY(90deg); opacity: .3; } to { transform: none; opacity: 1; } }
+.qcard.r1 .kicker .cat { background: var(--paper2); color: var(--ink); }
+.qcard.r3 .kicker .cat { background: var(--gold); color: #000; }
+.qtopic { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.qtask { font-family: var(--serif); font-size: 19px; line-height: 1.7; }
+.qcard.doneall { justify-items: center; text-align: center; }
+.qdone { list-style: none; padding: 0; margin: 10px 0 0; color: var(--muted); font-size: 14px; display: grid; gap: 4px; }
+@media (prefers-reduced-motion: reduce) { .qcard.flip { animation: none; } }
+.qcard.rest { border-top: 6px solid var(--e); }
+.restblk .qcard { display: grid; gap: 10px; max-width: 520px; padding: 20px; border: var(--bw) solid var(--ink); background: var(--card); border-radius: var(--r); box-shadow: var(--sh); }
+.qcard.rest .kicker .cat { background: var(--e); color: var(--paper); }
